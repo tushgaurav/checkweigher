@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 from datetime import date, datetime, time
-from typing import Any
+from typing import Annotated, Any
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, StringConstraints, model_validator
+
+Weight = Annotated[float, Field(gt=0, lt=1e8, allow_inf_nan=False)]  # grams
 
 
 class MachineRef(BaseModel):
@@ -11,6 +13,7 @@ class MachineRef(BaseModel):
     code: str
     name: str
     mode: str
+    manual_product: bool  # product is selected in the dashboard, not read from the indicator
 
 
 class ShiftRef(BaseModel):
@@ -80,9 +83,12 @@ class Completeness(BaseModel):
     pct: float | None
 
 
-class Product(BaseModel):
+class ProductRef(BaseModel):
+    """Product settings weighings were made with."""
+
     id: int
     machine_id: int
+    name: str | None  # only for products from the dashboard's product list
     group_no: int
     product_no: int
     target_g: float | None
@@ -90,7 +96,36 @@ class Product(BaseModel):
     hi_g: float | None
     lo_g: float | None
     lolo_g: float | None
+
+
+class Product(ProductRef):
     n: int
+
+
+class ProductInput(BaseModel):
+    """Entry of the dashboard's product list."""
+
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
+    target_g: Weight
+    hihi_g: Weight | None = None
+    hi_g: Weight | None = None
+    lo_g: Weight | None = None
+    lolo_g: Weight | None = None
+
+    @model_validator(mode="after")
+    def _ordered(self) -> ProductInput:
+        given = [w for w in (self.lolo_g, self.lo_g, self.target_g, self.hi_g, self.hihi_g) if w is not None]
+        if given != sorted(given):
+            raise ValueError("weights must be in the order LoLo <= Lo <= target <= Hi <= HiHi")
+        return self
+
+
+class CatalogProduct(ProductInput):
+    id: int
+
+
+class ProductSelection(BaseModel):
+    product_id: int | None
 
 
 class MachineSummary(BaseModel):
@@ -187,6 +222,8 @@ class MachineStatus(BaseModel):
     last_judgement: str | None
     last_seq: int | None
     product_id: int | None
+    product: ProductRef | None
+    selected_product_id: int | None  # entry of the product list selected for this machine
     device_counters: dict[str, Any] | None
     updated_at: datetime
 

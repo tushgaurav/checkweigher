@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import Response, StreamingResponse
 
-from checkweigher.api import data
+from checkweigher.api import catalog, data
 from checkweigher.api import schemas as S
 from checkweigher.api.export import build_workbook
 from checkweigher.api.filters import Filters, get_filters
@@ -96,6 +96,37 @@ async def recent(request: Request, machine_id: int,
                  limit: Annotated[int, Query(ge=1, le=2000)] = 200) -> list[S.Weighing]:
     async with request.app.state.pool.connection() as conn:
         return await data.recent(conn, machine_id, limit)
+
+
+@router.get("/products", response_model=list[S.CatalogProduct])
+async def products(request: Request) -> list[S.CatalogProduct]:
+    async with request.app.state.pool.connection() as conn:
+        return await catalog.products(conn)
+
+
+@router.post("/products", response_model=S.CatalogProduct, status_code=201)
+async def create_product(request: Request, body: S.ProductInput) -> S.CatalogProduct:
+    async with request.app.state.pool.connection() as conn:
+        return await catalog.save(conn, None, body)
+
+
+@router.put("/products/{product_id}", response_model=S.CatalogProduct)
+async def update_product(request: Request, product_id: int, body: S.ProductInput) -> S.CatalogProduct:
+    async with request.app.state.pool.connection() as conn:
+        return await catalog.save(conn, product_id, body)
+
+
+@router.delete("/products/{product_id}", status_code=204)
+async def delete_product(request: Request, product_id: int) -> None:
+    async with request.app.state.pool.connection() as conn:
+        await catalog.remove(conn, product_id)
+
+
+@router.put("/machines/{machine_id}/product", status_code=204)
+async def select_product(request: Request, machine_id: int, body: S.ProductSelection) -> None:
+    """Product now running on a machine; the collector applies it to new weighings within about a second."""
+    async with request.app.state.pool.connection() as conn:
+        await catalog.select(conn, machine_id, body.product_id)
 
 
 @router.get("/events", response_model=list[S.Event])

@@ -113,6 +113,11 @@ class MachineConfig(BaseModel):
     def uses_modbus(self) -> bool:
         return "modbus" in self.mode
 
+    @property
+    def manual_product(self) -> bool:
+        """Product settings cannot be read from the indicator: the product is selected in the dashboard."""
+        return not self.uses_modbus or self.modbus is None or self.modbus.product_settings_address is None
+
 
 class ShiftConfig(BaseModel):
     code: str

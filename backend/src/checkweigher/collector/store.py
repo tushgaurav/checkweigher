@@ -8,7 +8,7 @@ from typing import Any
 
 from psycopg_pool import AsyncConnectionPool
 
-from checkweigher.collector.models import ProductContext
+from checkweigher.collector.models import ManualProduct, ProductContext
 from checkweigher.collector.reconcile import ReconcileWindow
 from checkweigher.config import MachineConfig, ShiftConfig
 from checkweigher.shifts import Shift
@@ -24,10 +24,10 @@ class Store:
         async with self.pool.connection() as conn:
             for m in machines:
                 await conn.execute(
-                    "INSERT INTO machine (id, code, name, mode) VALUES (%s, %s, %s, %s) "
+                    "INSERT INTO machine (id, code, name, mode, manual_product) VALUES (%s, %s, %s, %s, %s) "
                     "ON CONFLICT (id) DO UPDATE SET code = EXCLUDED.code, name = EXCLUDED.name, "
-                    "mode = EXCLUDED.mode, active = true, updated_at = now()",
-                    (m.id, m.code, m.name, m.mode),
+                    "mode = EXCLUDED.mode, manual_product = EXCLUDED.manual_product, active = true, updated_at = now()",
+                    (m.id, m.code, m.name, m.mode, m.manual_product),
                 )
 
     async def sync_shifts(self, shifts: list[ShiftConfig]) -> None:
@@ -58,6 +58,15 @@ class Store:
             row = await cur.fetchone()
             assert row is not None
             return row["id"]
+
+    async def selected_product(self, machine_id: int) -> ManualProduct | None:
+        async with self.pool.connection() as conn:
+            cur = await conn.execute(
+                "SELECT s.id AS product_id, p.name, s.target_g FROM machine m "
+                "JOIN product_setting s ON s.id = m.selected_setting_id JOIN product p ON p.id = s.catalog_id "
+                "WHERE m.id = %s", (machine_id,))
+            row = await cur.fetchone()
+            return ManualProduct(**row) if row else None
 
     async def event(self, machine_id: int | None, kind: str, message: str, detail: dict | None = None) -> None:
         log.info("event %s machine=%s: %s", kind, machine_id, message)

@@ -14,7 +14,7 @@ from pymodbus.client import AsyncModbusTcpClient
 from pymodbus.exceptions import ModbusException
 
 from checkweigher.collector.modbus_only import CounterDeltaTracker
-from checkweigher.collector.models import ProductContext, WeighingRecord
+from checkweigher.collector.models import ManualProduct, ProductContext, WeighingRecord
 from checkweigher.collector.reconcile import Reconciler
 from checkweigher.collector.sequence import SequenceTracker
 from checkweigher.collector.serial_reader import SerialLineReader
@@ -29,6 +29,7 @@ log = logging.getLogger("cw.machine")
 ShiftFn = Callable[[datetime], tuple[date, str]]
 ONE_US = timedelta(microseconds=1)
 CONTEXT_WAIT_S = 10.0  # hold serial records at startup until product settings are known
+SELECTION_POLL_S = 1.0  # how quickly a product selected in the dashboard takes effect
 
 
 class ModbusReadError(Exception):
@@ -42,7 +43,7 @@ def utcnow() -> datetime:
 class MachineWorker:
     def __init__(self, cfg: MachineConfig, store: Store, writer: WeighingWriter, resolve_shift: ShiftFn):
         self.cfg, self.store, self.writer, self.resolve_shift = cfg, store, writer, resolve_shift
-        self.ctx: ProductContext | None = None
+        self.ctx: ProductContext | ManualProduct | None = None
         self.decimal_point: int | None = None
         self.seq = SequenceTracker()
         self.reconciler = Reconciler()
@@ -178,6 +179,7 @@ class MachineWorker:
         settings = R.ProductSettings.from_blocks(ids, prod)
         self.decimal_point = settings.decimal_point
         ctx = ProductContext.from_settings(settings, self.cfg.unit)
+        assert not isinstance(self.ctx, ManualProduct)
         if self.ctx is not None and self.ctx.key() == ctx.key() and self.ctx.product_id is not None:
             return
         try:
@@ -224,7 +226,10 @@ class MachineWorker:
 
     async def _poll_modbus_only(self, client: AsyncModbusTcpClient) -> None:
         counters, weight_g = await self._read_counters(client, with_weight=True)
-        result = self.deltas.update(counters, weight_g, self.ctx)
+        # Limits typed into the dashboard may differ from the indicator's, so they must not decide which pack a
+        # weight belongs to.
+        ctx = self.ctx if isinstance(self.ctx, ProductContext) else None
+        result = self.deltas.update(counters, weight_g, ctx)
         if result.reset:
             self._event("summary_cleared", "indicator summary counters were reset")
         now = utcnow()
@@ -274,6 +279,31 @@ class MachineWorker:
             await asyncio.sleep(backoff)
             backoff = min(backoff * 2, 30.0)
 
+    # ---- product selected in the dashboard ---------------------------------------------------------
+    async def _refresh_selection(self) -> None:
+        selected = await self.store.selected_product(self.cfg.id)
+        if selected != self.ctx:
+            self.ctx = selected
+            if selected is None:
+                self._event("product", "no product selected")
+            else:
+                self._event("product", f"product {selected.name} target {selected.target_g.normalize():f} g",
+                            {"name": selected.name, "target_g": str(selected.target_g)})
+        self._flush_pending()
+
+    async def _selection_loop(self) -> None:
+        failing = False
+        while True:
+            try:
+                await self._refresh_selection()
+                failing = False
+            except Exception as e:
+                # Database outage: carry on with the last known product.
+                if not failing:
+                    log.warning("%s: could not read the selected product (%s); retrying", self.cfg.code, e)
+                failing = True
+            await asyncio.sleep(SELECTION_POLL_S)
+
     # ---- lifecycle -------------------------------------------------------------------------------
     async def _release_pending_after_timeout(self) -> None:
         await asyncio.sleep(CONTEXT_WAIT_S)
@@ -283,6 +313,10 @@ class MachineWorker:
             self._flush_pending()
 
     async def run(self) -> None:
+        selection: asyncio.Task | None = None
+        if self.cfg.manual_product:
+            self._context_deadline = time.monotonic() + CONTEXT_WAIT_S
+            selection = asyncio.create_task(self._selection_loop())
         if self.cfg.uses_serial:
             assert self.cfg.serial is not None
             self._serial = SerialLineReader(self.cfg.serial, asyncio.get_running_loop(), self._on_serial_line,
@@ -296,6 +330,8 @@ class MachineWorker:
             else:
                 await asyncio.Event().wait()
         finally:
+            if selection:
+                selection.cancel()
             if self._serial:
                 await asyncio.to_thread(self._serial.stop)
             self._flush_pending()

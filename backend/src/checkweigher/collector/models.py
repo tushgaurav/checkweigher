@@ -58,6 +58,15 @@ class ProductContext:
         return "OK"
 
 
+@dataclass(frozen=True, slots=True)
+class ManualProduct:
+    """Product selected in the dashboard. Its limits are for display only: the indicator judges with its own."""
+
+    product_id: int  # product_setting.id
+    name: str
+    target_g: Decimal
+
+
 @dataclass(slots=True)
 class WeighingRecord:
     ts: datetime

@@ -24,7 +24,7 @@ async def fetch(conn: AsyncConnection, sql: str, params: dict[str, Any] | tuple 
 
 
 async def machines(conn: AsyncConnection, ids: list[int] | None = None) -> list[S.MachineRef]:
-    rows = await fetch(conn, "SELECT id, code, name, mode FROM machine WHERE active "
+    rows = await fetch(conn, "SELECT id, code, name, mode, manual_product FROM machine WHERE active "
                              "AND (%(ids)s::smallint[] IS NULL OR id = ANY(%(ids)s)) ORDER BY id",
                        {"ids": ids or None})
     return [S.MachineRef(**r) for r in rows]
@@ -83,9 +83,10 @@ async def summary(conn: AsyncConnection, f: Filters) -> S.Summary:
     ]
     products = await fetch(
         conn,
-        f"SELECT p.id, p.machine_id, p.group_no, p.product_no, p.target_g, p.hihi_g, p.hi_g, p.lo_g, p.lolo_g, "
-        f"sum(a.n) AS n FROM weighing_15m a JOIN product_setting p ON p.id = a.product_id "
-        f"WHERE {f.where('a', time_col='bucket', time_slack=AGG_SLACK)[0]} GROUP BY p.id ORDER BY n DESC",
+        f"SELECT p.id, p.machine_id, c.name, p.group_no, p.product_no, p.target_g, p.hihi_g, p.hi_g, p.lo_g, "
+        f"p.lolo_g, sum(a.n) AS n FROM weighing_15m a JOIN product_setting p ON p.id = a.product_id "
+        f"LEFT JOIN product c ON c.id = p.catalog_id "
+        f"WHERE {f.where('a', time_col='bucket', time_slack=AGG_SLACK)[0]} GROUP BY p.id, c.name ORDER BY n DESC",
         params,
     )
     latest = max(last.values(), key=lambda x: x.ts, default=None)
@@ -145,9 +146,10 @@ async def histogram(conn: AsyncConnection, f: Filters, max_bins: int = 40) -> S.
     where, params = f.where("a", time_col="bucket", time_slack=AGG_SLACK)
     product = await fetch(
         conn,
-        f"SELECT p.id, p.machine_id, p.group_no, p.product_no, p.target_g, p.hihi_g, p.hi_g, p.lo_g, p.lolo_g, "
-        f"sum(a.n) AS n FROM weighing_15m a JOIN product_setting p ON p.id = a.product_id "
-        f"WHERE {where} GROUP BY p.id ORDER BY n DESC LIMIT 1",
+        f"SELECT p.id, p.machine_id, c.name, p.group_no, p.product_no, p.target_g, p.hihi_g, p.hi_g, p.lo_g, "
+        f"p.lolo_g, sum(a.n) AS n FROM weighing_15m a JOIN product_setting p ON p.id = a.product_id "
+        f"LEFT JOIN product c ON c.id = p.catalog_id "
+        f"WHERE {where} GROUP BY p.id, c.name ORDER BY n DESC LIMIT 1",
         params,
     )
     if product and f.product_id is None:
@@ -196,8 +198,11 @@ STATUS_FRESH_S = 15
 
 
 async def statuses(conn: AsyncConnection) -> list[S.MachineStatus]:
-    rows = await fetch(conn, "SELECT s.*, extract(epoch FROM now() - s.updated_at) AS age_s FROM machine_status s "
-                             "JOIN machine m ON m.id = s.machine_id WHERE m.active ORDER BY s.machine_id")
+    rows = await fetch(conn, "SELECT s.*, m.selected_product_id, to_jsonb(p) || jsonb_build_object('name', c.name) "
+                             "AS product, extract(epoch FROM now() - s.updated_at) AS age_s FROM machine_status s "
+                             "JOIN machine m ON m.id = s.machine_id "
+                             "LEFT JOIN product_setting p ON p.id = s.product_id "
+                             "LEFT JOIN product c ON c.id = p.catalog_id WHERE m.active ORDER BY s.machine_id")
     out = []
     for r in rows:
         age = r.pop("age_s")

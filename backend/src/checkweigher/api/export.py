@@ -84,7 +84,7 @@ async def build_workbook(conn: AsyncConnection, f: Filters, plant_name: str) -> 
                 local = r["ts"].astimezone(f.tz).replace(tzinfo=None)
                 p = products.get(r["product_id"])
                 sheet.append([local.date(), local.time().replace(microsecond=0), r["shift_code"],
-                              f"G{p.group_no}-P{p.product_no}" if p else None,
+                              (p.name or f"G{p.group_no}-P{p.product_no}") if p else None,
                               None if r["target_g"] is None else float(r["target_g"]),
                               None if r["weight_g"] is None else float(r["weight_g"]), r["judgement"], r["seq"]])
 
