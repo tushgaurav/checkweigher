@@ -49,5 +49,5 @@ export function fmtAgo(iso: string | null | undefined, now = Date.now()) {
   return `${Math.floor(s / 86400)}d ago`
 }
 
-export const productLabel = (p: { group_no: number; product_no: number } | null | undefined) =>
-  p ? `G${p.group_no}·P${p.product_no}` : DASH
+export const productLabel = (p: { name: string | null; group_no: number; product_no: number } | null | undefined) =>
+  p ? (p.name ?? `G${p.group_no}·P${p.product_no}`) : DASH

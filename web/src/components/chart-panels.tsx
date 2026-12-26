@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { HistogramChart, LiveWeightChart, RatesTrendChart, ThroughputChart, WeightTrendChart } from '@/components/charts'
 import { FooterStats, Legend, Panel } from '@/components/panel'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
-import type { FilterParams, Histogram, KPIs, Product, TrendPoint, Weighing } from '@/lib/api'
+import type { FilterParams, Histogram, KPIs, ProductRef, TrendPoint, Weighing } from '@/lib/api'
 import { fmtG, fmtInt, fmtNum, fmtPct, fmtSigned, productLabel } from '@/lib/format'
 import { useTrend } from '@/lib/queries'
 import {
@@ -217,7 +217,7 @@ export function LiveWeightsPanel({
   className,
 }: {
   rows: Weighing[]
-  product: Product | null | undefined
+  product: ProductRef | null | undefined
   tz?: string
   className?: string
 }) {

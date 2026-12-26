@@ -110,6 +110,7 @@ function FullscreenButton() {
 
 export function AppShell() {
   const location = useLocation()
+  const { data: meta } = useMeta()
   return (
     <div className="flex min-h-svh flex-col">
       <header className="sticky top-0 z-30 bg-brand text-brand-foreground shadow-sm">
@@ -126,6 +127,7 @@ export function AppShell() {
               Overview
             </Tab>
             <MachineTabs />
+            {meta?.machines.some((m) => m.manual_product) && <Tab to="/products">Products</Tab>}
           </nav>
           <div className="flex shrink-0 items-center gap-2">
             <ThemeSwitch />

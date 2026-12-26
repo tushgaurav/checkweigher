@@ -7,6 +7,9 @@ export type Summary = Schemas['Summary']
 export type KPIs = Schemas['KPIs']
 export type MachineSummary = Schemas['MachineSummary']
 export type Product = Schemas['Product']
+export type ProductRef = Schemas['ProductRef']
+export type ProductInput = Schemas['ProductInput']
+export type CatalogProduct = Schemas['CatalogProduct']
 export type Trend = Schemas['Trend']
 export type TrendPoint = Schemas['TrendPoint']
 export type Histogram = Schemas['Histogram']
@@ -62,13 +65,21 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
     let detail = res.statusText
     try {
       const body = await res.json()
-      detail = typeof body.detail === 'string' ? body.detail : JSON.stringify(body.detail)
+      detail = Array.isArray(body.detail)
+        ? body.detail.map((d: { msg: string }) => d.msg.replace(/^Value error, /, '')).join('; ') // validation errors
+        : String(body.detail)
     } catch {
       /* not json */
     }
     throw new ApiError(res.status, detail)
   }
-  return res.json() as Promise<T>
+  return (res.status === 204 ? undefined : await res.json()) as T
 }
+
+export const sendJson = (method: 'POST' | 'PUT', body: unknown): RequestInit => ({
+  method,
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify(body),
+})
 
 export const exportUrl = (f: FilterParams) => `/api/export.xlsx${filterQuery(f)}`

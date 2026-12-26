@@ -28,7 +28,7 @@ export function MachinePage() {
   const s = status[id]
   const k = ms?.kpis
   const productCount = summary?.products.length ?? 1
-  const current = allProducts?.products.find((p) => p.id === s?.product_id) ?? histogram?.product
+  const current = s ? s.product : histogram?.product
   const lastLive = live.at(-1)
   const last = includesToday && lastLive ? { ...lastLive, machine_id: id } : ms?.last
 
@@ -36,7 +36,7 @@ export function MachinePage() {
     <div className="flex flex-col gap-3">
       <FilterBar products={allProducts?.products} machineId={id} />
       <div className={HEAD_GRID}>
-        <MachineCard machineId={id} product={current} />
+        <MachineCard machineId={id} />
         <KpiStack k={k} productCount={productCount} />
         <TotalsStack k={k} />
         <ThroughputPanel filters={filters} points={trend?.points} interval={trend?.interval} k={k} scope={scope} />

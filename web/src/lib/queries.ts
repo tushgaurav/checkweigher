@@ -1,12 +1,15 @@
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   api,
   filterQuery,
+  sendJson,
   toQuery,
+  type CatalogProduct,
   type Event,
   type FilterParams,
   type Histogram,
   type Meta,
+  type ProductInput,
   type Summary,
   type Trend,
   type Weighing,
@@ -62,4 +65,32 @@ export const useEvents = (machineId?: number, limit = 30) =>
     queryKey: ['events', machineId, limit],
     queryFn: () => api<Event[]>(`/events${toQuery({ machine_id: machineId, limit })}`),
     refetchInterval: 20_000,
+  })
+
+export const useProducts = () =>
+  useQuery({ queryKey: ['products'], queryFn: () => api<CatalogProduct[]>('/products'), refetchInterval: 60_000 })
+
+export function useSaveProduct() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, body }: { id?: number; body: ProductInput }) =>
+      id === undefined
+        ? api<CatalogProduct>('/products', sendJson('POST', body))
+        : api<CatalogProduct>(`/products/${id}`, sendJson('PUT', body)),
+    onSuccess: () => client.invalidateQueries({ queryKey: ['products'] }),
+  })
+}
+
+export function useDeleteProduct() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (id: number) => api<void>(`/products/${id}`, { method: 'DELETE' }),
+    onSuccess: () => client.invalidateQueries({ queryKey: ['products'] }),
+  })
+}
+
+export const useSelectProduct = (machineId: number) =>
+  useMutation({
+    mutationFn: (productId: number | null) =>
+      api<void>(`/machines/${machineId}/product`, sendJson('PUT', { product_id: productId })),
   })

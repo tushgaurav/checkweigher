@@ -49,6 +49,12 @@ indicator ──RS-232C "Weighing Result / Cyclic Print"──> collector ──
   `product_settings_address`, null = not available, plus `decimals` when product settings are unreadable) ->
   `registers.Layout`. Decoding always uses the manual's field order inside a block. The simulator (`--summary-address`
   etc.) and `probe.py modbus` take the same options.
+- Product names are never sent by the indicator. When its product settings are not readable (`mode: serial` or
+  `product_settings_address: null`, `MachineConfig.manual_product`), products come from the dashboard's list (`product`
+  table, `api/catalog.py`, `/products` page) and the operator selects the running one on the machine card. The API
+  writes a `product_setting` row (group 0, `catalog_id`) per distinct target/limits and points
+  `machine.selected_setting_id` at it; the collector polls that every second and stamps new weighings. Limits entered
+  there are display only - the indicator judges. The API has no login: anyone who can open the dashboard can change them.
 - Rows are filtered by stored production date + shift (`shift_date`, `shift_code`); a night shift crossing midnight
   belongs to the date it started. 15-minute aggregate buckets keep IST (UTC+5:30) hours aligned.
 - `web/` - React 19 + Vite 8 + Tailwind 4 + shadcn (radix, "lyra" style) + TanStack Query + Recharts. Filters live

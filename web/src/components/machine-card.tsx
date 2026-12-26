@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react'
 import { Link, useLocation } from 'react-router'
 import { Dot, JudgementBadge, Panel } from '@/components/panel'
-import type { MachineStatus, Product } from '@/lib/api'
+import { ProductPicker } from '@/components/product-picker'
+import type { MachineStatus } from '@/lib/api'
 import { fmtAgo, fmtG, fmtInt, productLabel } from '@/lib/format'
 import { colorOf, kindOf } from '@/lib/judgement'
 import { useLive } from '@/lib/use-live'
@@ -139,7 +140,7 @@ function LinkState({ state }: { state: string | null | undefined }) {
   )
 }
 
-function SingleMachine({ id, product }: { id: number; product?: Product | null }) {
+function SingleMachine({ id }: { id: number }) {
   const { data: meta } = useMeta()
   const { status } = useLive()
   const m = meta?.machines.find((x) => x.id === id)
@@ -163,16 +164,19 @@ function SingleMachine({ id, product }: { id: number; product?: Product | null }
         online={online}
         label={`${m?.code ?? id}: last weight ${fmtG(s?.last_weight_g)} ${s?.last_judgement ?? ''}`}
       />
+      {m?.manual_product && <ProductPicker machineId={id} selected={s?.selected_product_id} />}
       <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-[11.5px]">
         <Row label="Last pack">
           <JudgementBadge code={s?.last_judgement} />
           <span className="num">{fmtAgo(s?.last_ts)}</span>
         </Row>
-        <Row label="Product">
-          <span className="num">
-            {productLabel(product)} · {fmtG(product?.target_g)}
-          </span>
-        </Row>
+        {!m?.manual_product && (
+          <Row label="Product">
+            <span className="num truncate">
+              {productLabel(s?.product)} · {fmtG(s?.product?.target_g)}
+            </span>
+          </Row>
+        )}
         <Row label="Serial">
           <LinkState state={s?.serial_state} />
         </Row>
@@ -229,8 +233,8 @@ function LineCard() {
 }
 
 /** Machine card at the head of a page: the mimic for one checkweigher, or the line when several are in scope. */
-export function MachineCard({ machineId, product }: { machineId?: number; product?: Product | null }) {
+export function MachineCard({ machineId }: { machineId?: number }) {
   const { data: meta } = useMeta()
   const id = machineId ?? (meta?.machines.length === 1 ? meta.machines[0].id : undefined)
-  return id !== undefined ? <SingleMachine id={id} product={product} /> : <LineCard />
+  return id !== undefined ? <SingleMachine id={id} /> : <LineCard />
 }
