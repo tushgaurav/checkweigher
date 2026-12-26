@@ -54,9 +54,13 @@ export function Panel({ title, subtitle, action, footer, csv, expandable, classN
   )
 }
 
-export function ToolButton({ label, onClick, children }: { label: string; onClick: () => void; children: ReactNode }) {
+type ToolButtonProps = { label: string; onClick: () => void; disabled?: boolean; children: ReactNode }
+
+export function ToolButton({ label, onClick, disabled, children }: ToolButtonProps) {
   return (
     <Button
+      type="button"
+      disabled={disabled}
       size="icon-sm"
       variant="ghost"
       className="press text-muted-foreground hover:text-foreground"

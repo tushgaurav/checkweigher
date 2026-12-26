@@ -1,11 +1,15 @@
 from __future__ import annotations
 
 from datetime import date, datetime, time
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, Field, StringConstraints, model_validator
 
+NO_CONTROL_CHARS = r"^[^\x00-\x1f]*$"  # Excel files cannot hold them
 Weight = Annotated[float, Field(gt=0, lt=1e8, allow_inf_nan=False)]  # grams
+Label = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80,
+                                          pattern=NO_CONTROL_CHARS)]
+OptionalLabel = Annotated[str, StringConstraints(strip_whitespace=True, max_length=80, pattern=NO_CONTROL_CHARS)]
 
 
 class MachineRef(BaseModel):
@@ -105,7 +109,9 @@ class Product(ProductRef):
 class ProductInput(BaseModel):
     """Entry of the dashboard's product list."""
 
-    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
+    name: Label
+    sku_name: Label | None = None  # Excel export; the product name is used when empty
+    line_sku: Label | None = None  # Excel export
     target_g: Weight
     hihi_g: Weight | None = None
     hi_g: Weight | None = None
@@ -131,6 +137,55 @@ class CatalogProduct(ProductInput):
 
 class ProductSelection(BaseModel):
     product_id: int | None
+
+
+ExportColumnKey = Literal["timestamp", "date", "shift", "lower_limit", "weight", "upper_limit", "status", "giveaway",
+                          "operator_1", "operator_2", "sku_name", "line_sku", "time", "machine", "product", "target",
+                          "judgement", "seq"]
+
+
+class ExportColumn(BaseModel):
+    key: ExportColumnKey
+    header: Label
+    show: bool
+
+
+def default_export_columns() -> list[ExportColumn]:
+    """The client's table; the other columns can be switched on."""
+    shown: dict[ExportColumnKey, str] = {
+        "timestamp": "Date and Time", "date": "Date", "shift": "Shift", "lower_limit": "Lower Limit(Gms.)",
+        "weight": "Actual Weight(Gms.)", "upper_limit": "Upper Limit(Gms.)", "status": "Status",
+        "giveaway": "Giveaway(%)", "operator_1": "Operator 1", "operator_2": "Operator 2", "sku_name": "SKU Name",
+        "line_sku": "Line SKU"}
+    hidden: dict[ExportColumnKey, str] = {
+        "time": "Time", "machine": "Checkweigher", "product": "Product", "target": "Target(Gms.)",
+        "judgement": "Judgement", "seq": "Running No."}
+    return [ExportColumn(key=k, header=h, show=show) for group, show in ((shown, True), (hidden, False))
+            for k, h in group.items()]
+
+
+class ExportSettings(BaseModel):
+    """Layout of the Excel export's weighing sheets."""
+
+    columns: list[ExportColumn] = Field(default_factory=default_export_columns)  # in sheet order
+    pass_text: Label = "PASS"
+    fail_text: Label = "FAIL"
+    # Operators are not recorded; the same text is printed on every row.
+    operator_1: OptionalLabel = "0"
+    operator_2: OptionalLabel = "0"
+    blank_margin: bool = True  # empty first row and column, as in the client's table
+    summary_sheet: bool = True
+
+    @model_validator(mode="after")
+    def _columns(self) -> ExportSettings:
+        keys = [c.key for c in self.columns]
+        if len(set(keys)) != len(keys):
+            raise ValueError("a column is listed twice")
+        if not any(c.show for c in self.columns):
+            raise ValueError("show at least one column")
+        # Columns added to the software after the settings were saved.
+        self.columns += [c.model_copy(update={"show": False}) for c in default_export_columns() if c.key not in keys]
+        return self
 
 
 class MachineSummary(BaseModel):

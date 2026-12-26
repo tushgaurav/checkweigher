@@ -9,7 +9,8 @@ from psycopg.errors import UniqueViolation
 from checkweigher.api import schemas as S
 from checkweigher.db.products import run_product
 
-FIELDS = ("name", "target_g", "hihi_g", "hi_g", "lo_g", "lolo_g", "indicator_group_no", "indicator_product_no")
+FIELDS = ("name", "sku_name", "line_sku", "target_g", "hihi_g", "hi_g", "lo_g", "lolo_g", "indicator_group_no",
+          "indicator_product_no")
 COLS = ", ".join(("id", *FIELDS))
 NOT_FOUND = "product not found"
 

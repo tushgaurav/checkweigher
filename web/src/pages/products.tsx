@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import type { CatalogProduct, ProductInput } from '@/lib/api'
 import { fmtG, fmtIndicatorNo } from '@/lib/format'
+import { inputClass } from '@/lib/layout'
 import { useDeleteProduct, useProducts, useSaveProduct } from '@/lib/queries'
 import { cn } from '@/lib/utils'
 
@@ -17,8 +18,10 @@ const WEIGHTS = [
   ['hihi_g', 'HiHi limit'],
 ] as const
 
-const inputClass =
-  'h-9 w-full border border-input bg-card px-2.5 text-xs outline-none focus-visible:border-ring focus-visible:ring-1 focus-visible:ring-ring/50 dark:bg-input/30'
+const SKUS = [
+  ['sku_name', 'SKU name'],
+  ['line_sku', 'Line SKU'],
+] as const
 
 type IndicatorNo = { group: number; no: number }
 
@@ -29,12 +32,15 @@ function ProductForm({ product, number, onDone }: { product?: CatalogProduct; nu
     e.preventDefault()
     const form = e.currentTarget
     const values = new FormData(form)
+    const text = (key: string) => String(values.get(key) ?? '').trim() || null
     const optional = (key: string) => {
-      const v = String(values.get(key) ?? '').trim()
-      return v === '' ? null : Number(v)
+      const v = text(key)
+      return v === null ? null : Number(v)
     }
     const body: ProductInput = {
       name: String(values.get('name')),
+      sku_name: text('sku_name'),
+      line_sku: text('line_sku'),
       target_g: Number(values.get('target_g')),
       lolo_g: optional('lolo_g'),
       lo_g: optional('lo_g'),
@@ -61,6 +67,12 @@ function ProductForm({ product, number, onDone }: { product?: CatalogProduct; nu
         <input name="name" required maxLength={80} defaultValue={product?.name} className={cn(inputClass, 'text-foreground')} />
       </label>
       <div className="grid grid-cols-2 gap-3">
+        {SKUS.map(([key, label]) => (
+          <label key={key} className="flex flex-col gap-1 text-[11px] text-muted-foreground">
+            {label} · optional
+            <input name={key} maxLength={80} defaultValue={product?.[key] ?? undefined} className={cn(inputClass, 'text-foreground')} />
+          </label>
+        ))}
         {(
           [
             ['indicator_group_no', 'Group no. on indicator', 10, number?.group],
@@ -96,8 +108,11 @@ function ProductForm({ product, number, onDone }: { product?: CatalogProduct; nu
         ))}
       </div>
       <p className="text-[11px] text-muted-foreground">
+        SKU name and line SKU are printed on each row of the Excel export. Without a SKU name, the product name is used.
+      </p>
+      <p className="text-[11px] text-muted-foreground">
         With its number (01-002 is group 1, product 2), the product is selected automatically when the indicator runs it.
-        Limits are only drawn on the charts. The indicator judges packs with its own limits, so enter the same values here.
+        Limits are only shown on the charts and in the Excel export. The indicator judges packs with its own limits, so enter the same values here.
       </p>
       {save.error && <p className="text-xs text-reject">{save.error.message}</p>}
       <div className="flex gap-2">
@@ -139,6 +154,9 @@ export function ProductsPage() {
             <TableHeader>
               <TableRow className="hover:bg-transparent">
                 <TableHead>Name</TableHead>
+                {SKUS.map(([key, label]) => (
+                  <TableHead key={key}>{label}</TableHead>
+                ))}
                 <TableHead>No. on indicator</TableHead>
                 {WEIGHTS.map(([key, label]) => (
                   <TableHead key={key} className="text-right">
@@ -152,6 +170,9 @@ export function ProductsPage() {
               {products?.map((p) => (
                 <TableRow key={p.id}>
                   <TableCell className="font-semibold">{p.name}</TableCell>
+                  {SKUS.map(([key]) => (
+                    <TableCell key={key}>{p[key] ?? '—'}</TableCell>
+                  ))}
                   <TableCell className="num">{fmtIndicatorNo(p.indicator_group_no, p.indicator_product_no)}</TableCell>
                   {WEIGHTS.map(([key]) => (
                     <TableCell key={key} className="num text-right">

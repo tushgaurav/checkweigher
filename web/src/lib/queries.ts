@@ -6,6 +6,7 @@ import {
   toQuery,
   type CatalogProduct,
   type Event,
+  type ExportSettings,
   type FilterParams,
   type Histogram,
   type Meta,
@@ -94,3 +95,24 @@ export const useSelectProduct = (machineId: number) =>
     mutationFn: (productId: number | null) =>
       api<void>(`/machines/${machineId}/product`, sendJson('PUT', { product_id: productId })),
   })
+
+const EXPORT_SETTINGS = ['settings', 'export']
+
+export const useExportSettings = () =>
+  useQuery({ queryKey: EXPORT_SETTINGS, queryFn: () => api<ExportSettings>('/settings/export') })
+
+export function useSaveExportSettings() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (body: ExportSettings) => api<ExportSettings>('/settings/export', sendJson('PUT', body)),
+    onSuccess: (saved) => client.setQueryData(EXPORT_SETTINGS, saved),
+  })
+}
+
+export function useResetExportSettings() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: () => api<ExportSettings>('/settings/export', { method: 'DELETE' }),
+    onSuccess: (defaults) => client.setQueryData(EXPORT_SETTINGS, defaults),
+  })
+}

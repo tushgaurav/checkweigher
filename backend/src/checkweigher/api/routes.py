@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import Response, StreamingResponse
 
-from checkweigher.api import catalog, data
+from checkweigher.api import catalog, data, settings
 from checkweigher.api import schemas as S
 from checkweigher.api.export import build_workbook
 from checkweigher.api.filters import Filters, get_filters
@@ -173,6 +173,25 @@ async def live(request: Request) -> StreamingResponse:
 
     return StreamingResponse(stream(), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+@router.get("/settings/export", response_model=S.ExportSettings)
+async def export_settings(request: Request) -> S.ExportSettings:
+    async with request.app.state.pool.connection() as conn:
+        return await settings.export_settings(conn)
+
+
+@router.put("/settings/export", response_model=S.ExportSettings)
+async def save_export_settings(request: Request, body: S.ExportSettings) -> S.ExportSettings:
+    async with request.app.state.pool.connection() as conn:
+        return await settings.save_export_settings(conn, body)
+
+
+@router.delete("/settings/export", response_model=S.ExportSettings)
+async def reset_export_settings(request: Request) -> S.ExportSettings:
+    """Back to the default layout."""
+    async with request.app.state.pool.connection() as conn:
+        return await settings.reset_export_settings(conn)
 
 
 @router.get("/export.xlsx")

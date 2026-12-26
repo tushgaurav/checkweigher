@@ -233,6 +233,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/settings/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Export Settings */
+        get: operations["export_settings_api_settings_export_get"];
+        /** Save Export Settings */
+        put: operations["save_export_settings_api_settings_export_put"];
+        post?: never;
+        /**
+         * Reset Export Settings
+         * @description Back to the default layout.
+         */
+        delete: operations["reset_export_settings_api_settings_export_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/export.xlsx": {
         parameters: {
             query?: never;
@@ -258,6 +280,10 @@ export interface components {
         CatalogProduct: {
             /** Name */
             name: string;
+            /** Sku Name */
+            sku_name?: string | null;
+            /** Line Sku */
+            line_sku?: string | null;
             /** Target G */
             target_g: number;
             /** Hihi G */
@@ -303,6 +329,56 @@ export interface components {
             detail: {
                 [key: string]: unknown;
             } | null;
+        };
+        /** ExportColumn */
+        ExportColumn: {
+            /**
+             * Key
+             * @enum {string}
+             */
+            key: "timestamp" | "date" | "shift" | "lower_limit" | "weight" | "upper_limit" | "status" | "giveaway" | "operator_1" | "operator_2" | "sku_name" | "line_sku" | "time" | "machine" | "product" | "target" | "judgement" | "seq";
+            /** Header */
+            header: string;
+            /** Show */
+            show: boolean;
+        };
+        /**
+         * ExportSettings
+         * @description Layout of the Excel export's weighing sheets.
+         */
+        ExportSettings: {
+            /** Columns */
+            columns?: components["schemas"]["ExportColumn"][];
+            /**
+             * Pass Text
+             * @default PASS
+             */
+            pass_text: string;
+            /**
+             * Fail Text
+             * @default FAIL
+             */
+            fail_text: string;
+            /**
+             * Operator 1
+             * @default 0
+             */
+            operator_1: string;
+            /**
+             * Operator 2
+             * @default 0
+             */
+            operator_2: string;
+            /**
+             * Blank Margin
+             * @default true
+             */
+            blank_margin: boolean;
+            /**
+             * Summary Sheet
+             * @default true
+             */
+            summary_sheet: boolean;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -542,6 +618,10 @@ export interface components {
         ProductInput: {
             /** Name */
             name: string;
+            /** Sku Name */
+            sku_name?: string | null;
+            /** Line Sku */
+            line_sku?: string | null;
             /** Target G */
             target_g: number;
             /** Hihi G */
@@ -1166,6 +1246,79 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+        };
+    };
+    export_settings_api_settings_export_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExportSettings"];
+                };
+            };
+        };
+    };
+    save_export_settings_api_settings_export_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExportSettings"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExportSettings"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reset_export_settings_api_settings_export_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExportSettings"];
                 };
             };
         };

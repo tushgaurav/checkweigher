@@ -61,6 +61,12 @@ indicator ──RS-232C "Weighing Result / Cyclic Print"──> collector ──
   distinct target/limits and points `machine.selected_setting_id` at it; the collector polls that every second and
   stamps new weighings. Numbers are assumed to mean the same product on every machine. Limits entered there are display
   only - the indicator judges. The API has no login: anyone who can open the dashboard can change them.
+- Excel export (`api/export.py`): one weighing sheet per machine in the client's layout (2026-12-26 screenshots: blank row 1
+  and column A, 12 columns) + Summary. Giveaway % = (weight - target) / target, which reproduces the client's figures
+  with a 5030 g target. SKU name / line SKU come from the product list (`product.sku_name`, `line_sku`). Columns, headers,
+  PASS / FAIL texts and the fixed operator texts (operators are not recorded) are set on `/settings`, stored as JSON in
+  `app_setting` (key `export`; no row = `ExportSettings` defaults). A new column needs a key + default in `schemas.py`, a
+  cell in `export._cells` and a description in `web/src/pages/settings.tsx`.
 - Rows are filtered by stored production date + shift (`shift_date`, `shift_code`); a night shift crossing midnight
   belongs to the date it started. 15-minute aggregate buckets keep IST (UTC+5:30) hours aligned.
 - `web/` - React 19 + Vite 8 + Tailwind 4 + shadcn (radix, "lyra" style) + TanStack Query + Recharts. Filters live

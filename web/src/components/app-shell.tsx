@@ -128,6 +128,7 @@ export function AppShell() {
             </Tab>
             <MachineTabs />
             {meta?.machines.some((m) => m.manual_product) && <Tab to="/products">Products</Tab>}
+            <Tab to="/settings">Settings</Tab>
           </nav>
           <div className="flex shrink-0 items-center gap-2">
             <ThemeSwitch />
