@@ -67,6 +67,9 @@ class ModbusConfig(BaseModel):
     summary_address: int = Field(R.IR_ALL_TOTAL, ge=1)
     weighing_result_address: int | None = Field(R.IR_WEIGHING_RESULT, ge=1)
     product_settings_address: int | None = Field(R.HR_PRODUCT_BLOCK_START, ge=1)
+    # HR of the selected product's number (group number in the next register). Used only when the product settings are
+    # not readable, to look the product up in the dashboard's list. null = select the product in the dashboard.
+    product_number_address: int | None = Field(R.HR_PRODUCT_NO, ge=1)
     # Weight decimals, needed to decode the weighing result when product settings are not readable.
     decimals: int | None = Field(None, ge=0, le=6)
 
@@ -115,8 +118,14 @@ class MachineConfig(BaseModel):
 
     @property
     def manual_product(self) -> bool:
-        """Product settings cannot be read from the indicator: the product is selected in the dashboard."""
+        """Product settings cannot be read from the indicator: products come from the dashboard's list."""
         return not self.uses_modbus or self.modbus is None or self.modbus.product_settings_address is None
+
+    @property
+    def follows_indicator(self) -> bool:
+        """The running product is looked up in the list by the number the indicator reports."""
+        return (self.manual_product and self.uses_modbus and self.modbus is not None
+                and self.modbus.product_number_address is not None)
 
 
 class ShiftConfig(BaseModel):

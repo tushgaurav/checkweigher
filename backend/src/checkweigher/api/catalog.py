@@ -7,8 +7,10 @@ from psycopg import AsyncConnection
 from psycopg.errors import UniqueViolation
 
 from checkweigher.api import schemas as S
+from checkweigher.db.products import run_product
 
-COLS = "id, name, target_g, hihi_g, hi_g, lo_g, lolo_g"
+FIELDS = ("name", "target_g", "hihi_g", "hi_g", "lo_g", "lolo_g", "indicator_group_no", "indicator_product_no")
+COLS = ", ".join(("id", *FIELDS))
 NOT_FOUND = "product not found"
 
 
@@ -20,12 +22,11 @@ async def products(conn: AsyncConnection) -> list[S.CatalogProduct]:
 async def save(conn: AsyncConnection, product_id: int | None, p: S.ProductInput) -> S.CatalogProduct:
     params = p.model_dump() | {"id": product_id}
     if product_id is None:
-        sql = ("INSERT INTO product (name, target_g, hihi_g, hi_g, lo_g, lolo_g) VALUES (%(name)s, %(target_g)s, "
-               f"%(hihi_g)s, %(hi_g)s, %(lo_g)s, %(lolo_g)s) RETURNING {COLS}")
-    else:
-        sql = ("UPDATE product SET name = %(name)s, target_g = %(target_g)s, hihi_g = %(hihi_g)s, hi_g = %(hi_g)s, "
-               "lo_g = %(lo_g)s, lolo_g = %(lolo_g)s, updated_at = now() WHERE id = %(id)s AND active "
+        sql = (f"INSERT INTO product ({', '.join(FIELDS)}) VALUES ({', '.join(f'%({c})s' for c in FIELDS)}) "
                f"RETURNING {COLS}")
+    else:
+        sql = (f"UPDATE product SET {', '.join(f'{c} = %({c})s' for c in FIELDS)}, updated_at = now() "
+               f"WHERE id = %(id)s AND active RETURNING {COLS}")
     try:
         async with conn.transaction():
             row = await (await conn.execute(sql, params)).fetchone()
@@ -35,8 +36,11 @@ async def save(conn: AsyncConnection, product_id: int | None, p: S.ProductInput)
                 # Machines running this product continue with the new target / limits.
                 cur = await conn.execute("SELECT id FROM machine WHERE selected_product_id = %s", (product_id,))
                 for m in await cur.fetchall():
-                    await _apply(conn, m["id"], product_id)  # type: ignore[call-overload]
-    except UniqueViolation:
+                    await run_product(conn, m["id"], product_id)  # type: ignore[call-overload]
+    except UniqueViolation as e:
+        if e.diag.constraint_name == "product_indicator_no_uq":
+            raise HTTPException(409, f"group {p.indicator_group_no} / product {p.indicator_product_no} on the "
+                                     "indicator already belongs to another product") from None
         raise HTTPException(409, f"a product named {p.name!r} already exists") from None
     return S.CatalogProduct(**row)  # type: ignore[arg-type]
 
@@ -69,15 +73,4 @@ async def select(conn: AsyncConnection, machine_id: int, product_id: int | None)
         cur = await conn.execute("SELECT 1 FROM product WHERE id = %s AND active FOR SHARE", (product_id,))
         if await cur.fetchone() is None:
             raise HTTPException(404, NOT_FOUND)
-        await _apply(conn, machine_id, product_id)
-
-
-async def _apply(conn: AsyncConnection, machine_id: int, product_id: int) -> None:
-    """Point the machine at the product's current target / limits (one product_setting row per distinct set)."""
-    await conn.execute(
-        "WITH s AS (INSERT INTO product_setting (machine_id, group_no, product_no, target_g, hihi_g, hi_g, lo_g, "
-        "lolo_g, catalog_id) SELECT %(m)s, 0, id, target_g, hihi_g, hi_g, lo_g, lolo_g, id FROM product "
-        "WHERE id = %(p)s ON CONFLICT (machine_id, group_no, product_no, target_g, hihi_g, hi_g, lo_g, lolo_g, "
-        "tare_g, ow_exception, reject_stage) DO UPDATE SET last_seen = now() RETURNING id) "
-        "UPDATE machine SET selected_product_id = %(p)s, selected_setting_id = s.id FROM s WHERE machine.id = %(m)s",
-        {"m": machine_id, "p": product_id})
+        await run_product(conn, machine_id, product_id)

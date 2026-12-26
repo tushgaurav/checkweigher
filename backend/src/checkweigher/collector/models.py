@@ -60,11 +60,13 @@ class ProductContext:
 
 @dataclass(frozen=True, slots=True)
 class ManualProduct:
-    """Product selected in the dashboard. Its limits are for display only: the indicator judges with its own."""
+    """Product from the dashboard's list. Its limits are for display only: the indicator judges with its own.
+
+    A product the indicator reports but the list lacks has its number as name and no target."""
 
     product_id: int  # product_setting.id
     name: str
-    target_g: Decimal
+    target_g: Decimal | None
 
 
 @dataclass(slots=True)

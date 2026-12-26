@@ -67,7 +67,8 @@ def test_select_edit_and_remove(db_url):  # noqa: F811
         # The dashboard gets the running product with the live status.
         await store.upsert_status([dict.fromkeys(
             ("serial_state", "modbus_state", "last_line_at", "last_modbus_at", "last_ts", "last_weight_g",
-             "last_judgement", "last_seq", "device_counters")) | {"machine_id": 1, "product_id": second.product_id}])
+             "last_judgement", "last_seq", "indicator_group_no", "indicator_product_no",
+             "device_counters")) | {"machine_id": 1, "product_id": second.product_id}])
         status = (await data.statuses(conn))[0]
         assert status.product.name == "Biscuit" and status.selected_product_id == biscuit.id
 
@@ -93,7 +94,44 @@ def test_select_edit_and_remove(db_url):  # noqa: F811
     in_db(db_url, scenario)
 
 
-@pytest.mark.parametrize("bad", [{"name": "  "}, {"target_g": 0}, {"hi_g": 149}, {"lo_g": 148, "lolo_g": 149},
+def test_follow_the_indicator(db_url):  # noqa: F811
+    async def scenario(conn, store: Store):
+        await store.sync_machines([machine(1, None)])
+        await catalog.select(conn, 1, None)
+        await store.follow_indicator(99, 1, 1)  # unknown machine: ignored
+
+        await store.follow_indicator(1, 1, 2)
+        unlisted = await store.selected_product(1)
+        assert unlisted is not None and (unlisted.name, unlisted.target_g) == ("G1-P2", None)
+        await store.follow_indicator(1, 1, 2)
+        assert await store.selected_product(1) == unlisted
+
+        # Adding the product to the list is enough; the next read picks it up.
+        rusk = ProductInput(name="Rusk", target_g=200, indicator_group_no=1, indicator_product_no=2)
+        khari = ProductInput(name="Khari", target_g=100, indicator_group_no=2, indicator_product_no=2)
+        rusk_id = (await catalog.save(conn, None, rusk)).id
+        khari_id = (await catalog.save(conn, None, khari)).id
+        await store.follow_indicator(1, 1, 2)
+        assert (await store.selected_product(1)).name == "Rusk"
+        await store.follow_indicator(1, 2, 2)
+        assert (await store.selected_product(1)).name == "Khari"
+
+        with pytest.raises(HTTPException) as e:
+            await catalog.save(conn, khari_id, khari.model_copy(update={"indicator_group_no": 1}))
+        assert e.value.status_code == 409 and "group 1 / product 2" in e.value.detail
+        # A number taken off a running product no longer matches it.
+        await catalog.save(conn, khari_id, ProductInput(name="Khari", target_g=100))
+        await store.follow_indicator(1, 2, 2)
+        assert (await store.selected_product(1)).name == "G2-P2"
+        for p in (rusk_id, khari_id):
+            await catalog.remove(conn, p)
+
+    in_db(db_url, scenario)
+
+
+@pytest.mark.parametrize("bad", [{"indicator_group_no": 1}, {"indicator_group_no": 0, "indicator_product_no": 1},
+                                 {"indicator_group_no": 1, "indicator_product_no": 101},
+                                 {"name": "  "}, {"target_g": 0}, {"hi_g": 149}, {"lo_g": 148, "lolo_g": 149},
                                  {"target_g": float("nan")}])
 def test_invalid_products_are_rejected(bad):
     with pytest.raises(ValidationError):

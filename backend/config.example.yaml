@@ -55,6 +55,9 @@ machines:
       summary_address: 190            # IR "All summary - Total number" (the 8 category counters follow)
       weighing_result_address: 282    # IR last weighing result
       product_settings_address: 619   # HR "Decimal point", first register of the product block
+      # Used only when product_settings_address is null: product number, group number in the next register. The product
+      # with that number in the dashboard's list is selected automatically. null = always select it in the dashboard.
+      product_number_address: 1
       # decimals: 1                   # weight decimals; required when product settings are not readable
 
   # Example: AD-4412-CW at site 1 (firmware with shifted blocks, product settings not readable over Modbus)

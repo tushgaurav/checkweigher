@@ -30,6 +30,8 @@ ShiftFn = Callable[[datetime], tuple[date, str]]
 ONE_US = timedelta(microseconds=1)
 CONTEXT_WAIT_S = 10.0  # hold serial records at startup until product settings are known
 SELECTION_POLL_S = 1.0  # how quickly a product selected in the dashboard takes effect
+NUMBER_POLL_S = 2.0  # how often the product number is read: packs of a new product keep the old one until then
+NUMBER_WAIT_S = 8.0  # at startup, how long to wait for the indicator's product number before using the last product
 
 
 class ModbusReadError(Exception):
@@ -45,6 +47,9 @@ class MachineWorker:
         self.cfg, self.store, self.writer, self.resolve_shift = cfg, store, writer, resolve_shift
         self.ctx: ProductContext | ManualProduct | None = None
         self.decimal_point: int | None = None
+        self.indicator_product: tuple[int, int] | None = None  # (group, product number) read from the indicator
+        self._followed = asyncio.Event()
+        self._follow_problem: str | None = None
         self.seq = SequenceTracker()
         self.reconciler = Reconciler()
         self.deltas = CounterDeltaTracker()
@@ -117,6 +122,8 @@ class MachineWorker:
             "last_judgement": r.judgement if r else None,
             "last_seq": r.seq if r else None,
             "product_id": self.ctx.product_id if self.ctx else None,
+            "indicator_group_no": self.indicator_product[0] if self.indicator_product else None,
+            "indicator_product_no": self.indicator_product[1] if self.indicator_product else None,
             "device_counters": self.device_counters,
         }
 
@@ -173,6 +180,8 @@ class MachineWorker:
         assert mb is not None
         if mb.product_settings_address is None:
             self.decimal_point = mb.decimals
+            if self.cfg.follows_indicator:
+                await self._follow_indicator(client, mb.product_number_address)
             return
         ids = await self._read(client, "hr", R.HR_PRODUCT_NO, 2)
         prod = await self._read(client, "hr", mb.product_settings_address, R.HR_PRODUCT_BLOCK_COUNT)
@@ -193,6 +202,30 @@ class MachineWorker:
             self._event("product", f"product G{ctx.group_no}-P{ctx.product_no} target {ctx.target_g} g",
                         {"group_no": ctx.group_no, "product_no": ctx.product_no, "target_g": str(ctx.target_g),
                          "hi_g": str(ctx.hi_g), "lo_g": str(ctx.lo_g)})
+
+    async def _follow_indicator(self, client: AsyncModbusTcpClient, address: int | None) -> None:
+        """Run the listed product that is selected on the indicator."""
+        assert address is not None
+        problem = None
+        try:
+            ids = await self._read(client, "hr", address, 2)
+            product_no, group_no = ids.u16(address), ids.u16(address + 1)
+            if product_no not in R.PRODUCT_NO_RANGE or group_no not in R.GROUP_NO_RANGE:
+                problem = f"implausible group {group_no} / product {product_no}"
+        except ModbusReadError as e:  # register refused: the rest of the Modbus data is still useful
+            problem = str(e)
+        if problem is None:
+            try:
+                await self.store.follow_indicator(self.cfg.id, group_no, product_no)
+            except Exception as e:
+                problem = f"database: {e}"
+        # Without a number the product is selected in the dashboard.
+        self.indicator_product = (group_no, product_no) if problem is None else None
+        if problem is None:
+            self._followed.set()
+        elif problem != self._follow_problem:
+            log.warning("%s: cannot follow the indicator's product (%s)", self.cfg.code, problem)
+        self._follow_problem = problem
 
     async def _read_counters(self, client: AsyncModbusTcpClient, with_weight: bool = False,
                              ) -> tuple[R.Counters, Decimal | None]:
@@ -238,13 +271,16 @@ class MachineWorker:
 
     async def _modbus_session(self, client: AsyncModbusTcpClient, mb: ModbusConfig) -> None:
         modbus_only = not self.cfg.uses_serial
+        ctx_interval = mb.context_interval_s
+        if self.cfg.follows_indicator:
+            ctx_interval = min(ctx_interval, NUMBER_POLL_S)
         next_ctx = next_rec = 0.0
         loop = asyncio.get_running_loop()
         while True:
             now = loop.time()
             if now >= next_ctx:
                 await self._read_context(client)
-                next_ctx = now + mb.context_interval_s
+                next_ctx = now + ctx_interval
             if modbus_only:
                 await self._poll_modbus_only(client)
                 await asyncio.sleep(mb.poll_interval_s)
@@ -274,12 +310,13 @@ class MachineWorker:
                 if self.modbus_state != "disconnected":
                     self._event("modbus_disconnected", f"modbus error: {e}")
                 self.modbus_state = "disconnected"
+                self.indicator_product = None
             finally:
                 client.close()
             await asyncio.sleep(backoff)
             backoff = min(backoff * 2, 30.0)
 
-    # ---- product selected in the dashboard ---------------------------------------------------------
+    # ---- product from the dashboard's list ---------------------------------------------------------
     async def _refresh_selection(self) -> None:
         selected = await self.store.selected_product(self.cfg.id)
         if selected != self.ctx:
@@ -287,12 +324,21 @@ class MachineWorker:
             if selected is None:
                 self._event("product", "no product selected")
             else:
-                self._event("product", f"product {selected.name} target {selected.target_g.normalize():f} g",
-                            {"name": selected.name, "target_g": str(selected.target_g)})
+                target = "not in the product list" if selected.target_g is None \
+                    else f"target {selected.target_g.normalize():f} g"
+                self._event("product", f"product {selected.name} {target}",
+                            {"name": selected.name, "target_g": selected.target_g and str(selected.target_g)})
         self._flush_pending()
 
     async def _selection_loop(self) -> None:
         failing = False
+        if self.cfg.follows_indicator:
+            # The product may have been changed on the indicator while the collector was not running.
+            try:
+                await asyncio.wait_for(self._followed.wait(), NUMBER_WAIT_S)
+            except TimeoutError:
+                log.warning("%s: no product number from the indicator yet; continuing with the last product",
+                            self.cfg.code)
         while True:
             try:
                 await self._refresh_selection()

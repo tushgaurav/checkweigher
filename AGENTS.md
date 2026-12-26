@@ -45,16 +45,22 @@ indicator ──RS-232C "Weighing Result / Cyclic Print"──> collector ──
   `config.site1.yaml` now runs `serial+modbus`. Same day the indicator re-sent result line #69 ~588k times and the
   collector stored every copy; it now drops a line whose running number repeats the previous one (`seq_duplicate`
   event, rate-limited). Why the indicator repeats is still unknown (check its Serial Mode setting).
+  2026-12-26: new site PC, serial through a Moxa NPort 5110 (Real COM driver, COM1), indicator now at 192.168.3.1 (the
+  site PC's `config.site1.yaml` has local edits for both). HI and LO lines seen. HR 1 / HR 2 = selected product / group
+  number: read 1, 1 with 01-001 selected and 2, 1 with 01-002.
 - Block addresses are per-machine config (`modbus.summary_address`, `weighing_result_address`,
   `product_settings_address`, null = not available, plus `decimals` when product settings are unreadable) ->
   `registers.Layout`. Decoding always uses the manual's field order inside a block. The simulator (`--summary-address`
   etc.) and `probe.py modbus` take the same options.
 - Product names are never sent by the indicator. When its product settings are not readable (`mode: serial` or
   `product_settings_address: null`, `MachineConfig.manual_product`), products come from the dashboard's list (`product`
-  table, `api/catalog.py`, `/products` page) and the operator selects the running one on the machine card. The API
-  writes a `product_setting` row (group 0, `catalog_id`) per distinct target/limits and points
-  `machine.selected_setting_id` at it; the collector polls that every second and stamps new weighings. Limits entered
-  there are display only - the indicator judges. The API has no login: anyone who can open the dashboard can change them.
+  table, `api/catalog.py`, `/products` page). With Modbus the collector reads the selected product / group number
+  (HR 1-2, `product_number_address`) every 2 s and runs the listed product with that number (`follow_indicator`); an
+  unlisted number is stored as G1-P2 without target. While the number is not available the operator selects the product
+  on the machine card. Either way `db/products.py` writes a `product_setting` row (listed: group 0, `catalog_id`) per
+  distinct target/limits and points `machine.selected_setting_id` at it; the collector polls that every second and
+  stamps new weighings. Numbers are assumed to mean the same product on every machine. Limits entered there are display
+  only - the indicator judges. The API has no login: anyone who can open the dashboard can change them.
 - Rows are filtered by stored production date + shift (`shift_date`, `shift_code`); a night shift crossing midnight
   belongs to the date it started. 15-minute aggregate buckets keep IST (UTC+5:30) hours aligned.
 - `web/` - React 19 + Vite 8 + Tailwind 4 + shadcn (radix, "lyra" style) + TanStack Query + Recharts. Filters live

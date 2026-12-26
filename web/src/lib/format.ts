@@ -49,5 +49,9 @@ export function fmtAgo(iso: string | null | undefined, now = Date.now()) {
   return `${Math.floor(s / 86400)}d ago`
 }
 
+/** Product number the way the indicator shows it: group-product, e.g. 01-002. */
+export const fmtIndicatorNo = (group: number | null | undefined, no: number | null | undefined) =>
+  group == null || no == null ? DASH : `${String(group).padStart(2, '0')}-${String(no).padStart(3, '0')}`
+
 export const productLabel = (p: { name: string | null; group_no: number; product_no: number } | null | undefined) =>
   p ? (p.name ?? `G${p.group_no}·P${p.product_no}`) : DASH

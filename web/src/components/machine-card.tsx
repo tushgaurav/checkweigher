@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { Link, useLocation } from 'react-router'
 import { Dot, JudgementBadge, Panel } from '@/components/panel'
-import { ProductPicker } from '@/components/product-picker'
+import { RunningProduct } from '@/components/product-picker'
 import type { MachineStatus } from '@/lib/api'
 import { fmtAgo, fmtG, fmtInt, productLabel } from '@/lib/format'
 import { colorOf, kindOf } from '@/lib/judgement'
@@ -164,7 +164,7 @@ function SingleMachine({ id }: { id: number }) {
         online={online}
         label={`${m?.code ?? id}: last weight ${fmtG(s?.last_weight_g)} ${s?.last_judgement ?? ''}`}
       />
-      {m?.manual_product && <ProductPicker machineId={id} selected={s?.selected_product_id} />}
+      {m?.manual_product && <RunningProduct machineId={id} status={s} />}
       <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-[11.5px]">
         <Row label="Last pack">
           <JudgementBadge code={s?.last_judgement} />

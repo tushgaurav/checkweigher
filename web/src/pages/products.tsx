@@ -1,10 +1,11 @@
 import { Pencil, Plus, Trash2 } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
+import { useLocation } from 'react-router'
 import { Panel, ToolButton } from '@/components/panel'
 import { Button } from '@/components/ui/button'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import type { CatalogProduct, ProductInput } from '@/lib/api'
-import { fmtG } from '@/lib/format'
+import { fmtG, fmtIndicatorNo } from '@/lib/format'
 import { useDeleteProduct, useProducts, useSaveProduct } from '@/lib/queries'
 import { cn } from '@/lib/utils'
 
@@ -19,24 +20,28 @@ const WEIGHTS = [
 const inputClass =
   'h-9 w-full border border-input bg-card px-2.5 text-xs outline-none focus-visible:border-ring focus-visible:ring-1 focus-visible:ring-ring/50 dark:bg-input/30'
 
-function ProductForm({ product, onDone }: { product?: CatalogProduct; onDone: () => void }) {
+type IndicatorNo = { group: number; no: number }
+
+function ProductForm({ product, number, onDone }: { product?: CatalogProduct; number?: IndicatorNo; onDone: () => void }) {
   const save = useSaveProduct()
 
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     const form = e.currentTarget
     const values = new FormData(form)
-    const weight = (key: string) => {
+    const optional = (key: string) => {
       const v = String(values.get(key) ?? '').trim()
       return v === '' ? null : Number(v)
     }
     const body: ProductInput = {
       name: String(values.get('name')),
       target_g: Number(values.get('target_g')),
-      lolo_g: weight('lolo_g'),
-      lo_g: weight('lo_g'),
-      hi_g: weight('hi_g'),
-      hihi_g: weight('hihi_g'),
+      lolo_g: optional('lolo_g'),
+      lo_g: optional('lo_g'),
+      hi_g: optional('hi_g'),
+      hihi_g: optional('hihi_g'),
+      indicator_group_no: optional('indicator_group_no'),
+      indicator_product_no: optional('indicator_product_no'),
     }
     save.mutate(
       { id: product?.id, body },
@@ -56,6 +61,24 @@ function ProductForm({ product, onDone }: { product?: CatalogProduct; onDone: ()
         <input name="name" required maxLength={80} defaultValue={product?.name} className={cn(inputClass, 'text-foreground')} />
       </label>
       <div className="grid grid-cols-2 gap-3">
+        {(
+          [
+            ['indicator_group_no', 'Group no. on indicator', 10, number?.group],
+            ['indicator_product_no', 'Product no. on indicator', 100, number?.no],
+          ] as const
+        ).map(([key, label, max, preset]) => (
+          <label key={key} className="flex flex-col gap-1 text-[11px] text-muted-foreground">
+            {label}
+            <input
+              name={key}
+              type="number"
+              min="1"
+              max={max}
+              defaultValue={product ? (product[key] ?? undefined) : preset}
+              className={cn(inputClass, 'num text-foreground')}
+            />
+          </label>
+        ))}
         {WEIGHTS.map(([key, label]) => (
           <label key={key} className={cn('flex flex-col gap-1 text-[11px] text-muted-foreground', key === 'target_g' && 'col-span-2')}>
             {label} (g){key !== 'target_g' && ' · optional'}
@@ -73,6 +96,7 @@ function ProductForm({ product, onDone }: { product?: CatalogProduct; onDone: ()
         ))}
       </div>
       <p className="text-[11px] text-muted-foreground">
+        With its number (01-002 is group 1, product 2), the product is selected automatically when the indicator runs it.
         Limits are only drawn on the charts. The indicator judges packs with its own limits, so enter the same values here.
       </p>
       {save.error && <p className="text-xs text-reject">{save.error.message}</p>}
@@ -94,6 +118,7 @@ function ProductForm({ product, onDone }: { product?: CatalogProduct; onDone: ()
 export function ProductsPage() {
   const { data: products, error } = useProducts()
   const remove = useDeleteProduct()
+  const number = useLocation().state as IndicatorNo | null
   const [editing, setEditing] = useState<CatalogProduct | undefined>()
   const problem = error ?? remove.error
 
@@ -103,9 +128,9 @@ export function ProductsPage() {
         title={editing ? `Edit ${editing.name}` : 'Add product'}
         subtitle={editing ? 'New target and limits apply to packs weighed from now on' : 'Weights in grams'}
       >
-        <ProductForm key={editing?.id ?? 'new'} product={editing} onDone={() => setEditing(undefined)} />
+        <ProductForm key={editing?.id ?? 'new'} product={editing} number={number ?? undefined} onDone={() => setEditing(undefined)} />
       </Panel>
-      <Panel title="Products" subtitle="Select the running product on the checkweigher's card" bodyClassName="px-0 pb-1">
+      <Panel title="Products" subtitle="Matched to the indicator by number; without one, select the product on the checkweigher's card" bodyClassName="px-0 pb-1">
         {problem && <p className="px-4 pb-2 text-xs text-reject">{problem.message}</p>}
         {products?.length === 0 ? (
           <p className="px-4 pb-3 text-xs text-muted-foreground">No products yet. Add the first one with the form.</p>
@@ -114,6 +139,7 @@ export function ProductsPage() {
             <TableHeader>
               <TableRow className="hover:bg-transparent">
                 <TableHead>Name</TableHead>
+                <TableHead>No. on indicator</TableHead>
                 {WEIGHTS.map(([key, label]) => (
                   <TableHead key={key} className="text-right">
                     {label}
@@ -126,6 +152,7 @@ export function ProductsPage() {
               {products?.map((p) => (
                 <TableRow key={p.id}>
                   <TableCell className="font-semibold">{p.name}</TableCell>
+                  <TableCell className="num">{fmtIndicatorNo(p.indicator_group_no, p.indicator_product_no)}</TableCell>
                   {WEIGHTS.map(([key]) => (
                     <TableCell key={key} className="num text-right">
                       {fmtG(p[key])}

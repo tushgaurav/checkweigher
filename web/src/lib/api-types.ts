@@ -268,6 +268,10 @@ export interface components {
             lo_g?: number | null;
             /** Lolo G */
             lolo_g?: number | null;
+            /** Indicator Group No */
+            indicator_group_no?: number | null;
+            /** Indicator Product No */
+            indicator_product_no?: number | null;
             /** Id */
             id: number;
         };
@@ -454,6 +458,10 @@ export interface components {
             /** Product Id */
             product_id: number | null;
             product: components["schemas"]["ProductRef"] | null;
+            /** Indicator Group No */
+            indicator_group_no: number | null;
+            /** Indicator Product No */
+            indicator_product_no: number | null;
             /** Selected Product Id */
             selected_product_id: number | null;
             /** Device Counters */
@@ -544,6 +552,10 @@ export interface components {
             lo_g?: number | null;
             /** Lolo G */
             lolo_g?: number | null;
+            /** Indicator Group No */
+            indicator_group_no?: number | null;
+            /** Indicator Product No */
+            indicator_product_no?: number | null;
         };
         /**
          * ProductRef

@@ -2,10 +2,12 @@ import asyncio
 import time
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
+from types import SimpleNamespace
 
 from checkweigher.collector.machine import MachineWorker
 from checkweigher.collector.models import ManualProduct
 from checkweigher.config import MachineConfig
+from checkweigher.device import registers as R
 
 
 class FakeWriter:
@@ -20,6 +22,10 @@ class FakeStore:
     def __init__(self) -> None:
         self.events: list[str] = []
         self.selected: ManualProduct | Exception | None = None
+        self.followed: list[tuple[int, int]] = []
+
+    async def follow_indicator(self, machine_id, group_no, product_no) -> None:
+        self.followed.append((group_no, product_no))
 
     async def selected_product(self, machine_id):
         if isinstance(self.selected, Exception):
@@ -87,4 +93,56 @@ async def test_database_outage_keeps_the_last_product():
     loop = asyncio.create_task(w._selection_loop())
     await asyncio.sleep(0.01)
     assert not loop.done() and w.ctx is not None and w.ctx.product_id == 7
+    loop.cancel()
+
+
+class FakeModbus:
+    """Answers register reads with the given words, or with a Modbus exception response."""
+
+    def __init__(self, words: list[int] | None):
+        self.words, self.reads = words, []
+
+    async def read_holding_registers(self, address, count, device_id):
+        self.reads.append((address, count))
+        return SimpleNamespace(isError=lambda: self.words is None, registers=self.words)
+
+
+def following_worker() -> tuple[MachineWorker, FakeStore]:
+    cfg = MachineConfig.model_validate({
+        "id": 1, "code": "CW-01", "name": "CW", "mode": "serial+modbus", "serial": {"url": "COM1"},
+        "modbus": {"host": "192.0.2.1", "summary_address": 216, "weighing_result_address": None,
+                   "product_settings_address": None}})
+    store = FakeStore()
+    return MachineWorker(cfg, store, FakeWriter(), lambda ts: (date(2026, 12, 26), "A")), store  # type: ignore[arg-type]
+
+
+async def test_product_number_is_read_from_the_indicator():
+    # Site 1, 2026-12-26: HR 1..2 read 1, 1 with product 01-001 selected and 2, 1 with 01-002.
+    w, store = following_worker()
+    client = FakeModbus([2, 1])
+    await w._read_context(client)  # type: ignore[arg-type]
+    assert client.reads == [(R.offset(1), 2)] and store.followed == [(1, 2)]
+    row = w.status_row()
+    assert (row["indicator_group_no"], row["indicator_product_no"]) == (1, 2)
+
+
+async def test_unusable_product_number_falls_back_to_the_dashboard():
+    w, store = following_worker()
+    for words in ([0, 0], [1, 11], None):
+        w.indicator_product = (1, 2)
+        await w._read_context(FakeModbus(words))  # type: ignore[arg-type]
+        assert w.indicator_product is None  # and the Modbus session goes on: no exception
+    assert store.followed == [] and not w._followed.is_set()
+
+
+async def test_last_product_is_not_used_until_the_indicator_was_asked():
+    w, store = following_worker()
+    store.selected = ManualProduct(7, "Yesterday's product", Decimal(150))
+    loop = asyncio.create_task(w._selection_loop())
+    await asyncio.sleep(0.01)
+    assert w.ctx is None
+    store.selected = ManualProduct(8, "Rusk", Decimal(200))
+    await w._read_context(FakeModbus([2, 1]))  # type: ignore[arg-type]
+    await asyncio.sleep(0.01)
+    assert w.ctx is not None and w.ctx.product_id == 8
     loop.cancel()

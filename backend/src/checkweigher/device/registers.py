@@ -46,6 +46,8 @@ MAX_READ = 125  # Modbus limit for one register read
 # ---- Holding registers (function 03) ------------------------------------------------------------
 HR_PRODUCT_NO = 1
 HR_GROUP_NO = 2
+PRODUCT_NO_RANGE = range(1, 101)
+GROUP_NO_RANGE = range(1, 11)
 HR_PRODUCT_BLOCK_START = 619  # decimal point .. tare
 HR_PRODUCT_BLOCK_COUNT = 70  # 619..688
 

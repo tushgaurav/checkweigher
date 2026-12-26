@@ -11,6 +11,7 @@ from psycopg_pool import AsyncConnectionPool
 from checkweigher.collector.models import ManualProduct, ProductContext
 from checkweigher.collector.reconcile import ReconcileWindow
 from checkweigher.config import MachineConfig, ShiftConfig
+from checkweigher.db.products import run_product, run_unlisted
 from checkweigher.shifts import Shift
 
 log = logging.getLogger("cw.store")
@@ -62,11 +63,29 @@ class Store:
     async def selected_product(self, machine_id: int) -> ManualProduct | None:
         async with self.pool.connection() as conn:
             cur = await conn.execute(
-                "SELECT s.id AS product_id, p.name, s.target_g FROM machine m "
-                "JOIN product_setting s ON s.id = m.selected_setting_id JOIN product p ON p.id = s.catalog_id "
+                "SELECT s.id AS product_id, coalesce(p.name, format('G%%s-P%%s', s.group_no, s.product_no)) AS name, "
+                "s.target_g FROM machine m JOIN product_setting s ON s.id = m.selected_setting_id "
+                "LEFT JOIN product p ON p.id = s.catalog_id "
                 "WHERE m.id = %s", (machine_id,))
             row = await cur.fetchone()
             return ManualProduct(**row) if row else None
+
+    async def follow_indicator(self, machine_id: int, group_no: int, product_no: int) -> None:
+        """Select the product with this number on the indicator, unless it already is."""
+        async with self.pool.connection() as conn, conn.transaction():
+            cur = await conn.execute(
+                "SELECT m.selected_product_id, s.catalog_id, s.group_no, s.product_no, p.id AS listed_id "
+                "FROM machine m LEFT JOIN product_setting s ON s.id = m.selected_setting_id "
+                "LEFT JOIN product p ON p.active AND p.indicator_group_no = %s AND p.indicator_product_no = %s "
+                "WHERE m.id = %s FOR UPDATE OF m", (group_no, product_no, machine_id))
+            row = await cur.fetchone()
+            if row is None:  # machine not synced to the database yet
+                return
+            if row["listed_id"] is not None:
+                if row["selected_product_id"] != row["listed_id"]:
+                    await run_product(conn, machine_id, row["listed_id"])
+            elif row["catalog_id"] is not None or (row["group_no"], row["product_no"]) != (group_no, product_no):
+                await run_unlisted(conn, machine_id, group_no, product_no)
 
     async def event(self, machine_id: int | None, kind: str, message: str, detail: dict | None = None) -> None:
         log.info("event %s machine=%s: %s", kind, machine_id, message)
@@ -92,7 +111,8 @@ class Store:
         if not rows:
             return
         cols = ["machine_id", "serial_state", "modbus_state", "last_line_at", "last_modbus_at", "last_ts",
-                "last_weight_g", "last_judgement", "last_seq", "product_id", "device_counters"]
+                "last_weight_g", "last_judgement", "last_seq", "product_id", "indicator_group_no",
+                "indicator_product_no", "device_counters"]
         sql = (
             f"INSERT INTO machine_status ({', '.join(cols)}, updated_at) "
             f"VALUES ({', '.join(['%s'] * len(cols))}, now()) ON CONFLICT (machine_id) DO UPDATE SET "

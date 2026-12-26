@@ -1,13 +1,46 @@
 import { useState } from 'react'
 import { Link, useLocation } from 'react-router'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { fmtG } from '@/lib/format'
+import type { MachineStatus } from '@/lib/api'
+import { fmtG, fmtIndicatorNo } from '@/lib/format'
 import { useProducts, useSelectProduct } from '@/lib/queries'
 
 const NONE = 'none'
 
-/** Running product of a machine whose indicator does not report it; stamped on every new weighing. */
-export function ProductPicker({ machineId, selected }: { machineId: number; selected: number | null | undefined }) {
+/** Running product of a machine whose target / limits are not readable; stamped on every new weighing.
+ * Follows the product number selected on the indicator, or is picked here when that number is not available. */
+export function RunningProduct({ machineId, status: s }: { machineId: number; status: MachineStatus | undefined }) {
+  const location = useLocation()
+  if (s?.indicator_product_no == null) return <ProductPicker machineId={machineId} selected={s?.selected_product_id} />
+  const number = fmtIndicatorNo(s.indicator_group_no, s.indicator_product_no)
+  return (
+    <div className="flex min-h-9 items-center justify-between gap-2 border border-input px-2.5 py-1.5 text-xs">
+      {s.selected_product_id != null && s.product?.name ? (
+        <>
+          <span className="min-w-0 truncate font-semibold" title={s.product.name}>
+            {s.product.name}
+          </span>
+          <span className="num shrink-0 text-muted-foreground" title="Selected on the indicator">
+            {fmtG(s.product.target_g)} · {number}
+          </span>
+        </>
+      ) : (
+        <>
+          <span className="num font-semibold">Product {number}</span>
+          <Link
+            to={{ pathname: '/products', search: location.search }}
+            state={{ group: s.indicator_group_no, no: s.indicator_product_no }}
+            className="shrink-0 font-medium text-primary hover:underline"
+          >
+            Add name and target
+          </Link>
+        </>
+      )}
+    </div>
+  )
+}
+
+function ProductPicker({ machineId, selected }: { machineId: number; selected: number | null | undefined }) {
   const { data: products } = useProducts()
   const select = useSelectProduct(machineId)
   const location = useLocation()

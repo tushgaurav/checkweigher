@@ -13,7 +13,7 @@ class MachineRef(BaseModel):
     code: str
     name: str
     mode: str
-    manual_product: bool  # product is selected in the dashboard, not read from the indicator
+    manual_product: bool  # product comes from the dashboard's list; the indicator's settings are not readable
 
 
 class ShiftRef(BaseModel):
@@ -111,12 +111,17 @@ class ProductInput(BaseModel):
     hi_g: Weight | None = None
     lo_g: Weight | None = None
     lolo_g: Weight | None = None
+    # Number of the product on the indicator, to select it automatically.
+    indicator_group_no: Annotated[int, Field(ge=1, le=10)] | None = None
+    indicator_product_no: Annotated[int, Field(ge=1, le=100)] | None = None
 
     @model_validator(mode="after")
     def _ordered(self) -> ProductInput:
         given = [w for w in (self.lolo_g, self.lo_g, self.target_g, self.hi_g, self.hihi_g) if w is not None]
         if given != sorted(given):
             raise ValueError("weights must be in the order LoLo <= Lo <= target <= Hi <= HiHi")
+        if (self.indicator_group_no is None) != (self.indicator_product_no is None):
+            raise ValueError("enter both the group and the product number, or neither")
         return self
 
 
@@ -223,6 +228,9 @@ class MachineStatus(BaseModel):
     last_seq: int | None
     product_id: int | None
     product: ProductRef | None
+    # Selected on the indicator; null when it is not read, then the product is selected in the dashboard.
+    indicator_group_no: int | None
+    indicator_product_no: int | None
     selected_product_id: int | None  # entry of the product list selected for this machine
     device_counters: dict[str, Any] | None
     updated_at: datetime
