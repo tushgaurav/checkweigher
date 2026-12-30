@@ -79,6 +79,17 @@ indicator ──RS-232C "Weighing Result / Cyclic Print"──> collector ──
   CSV / full-screen tools, legend + stats footer).
 - `deploy/` - Dockerfile (multi-arch) + docker-compose.yml (timescaledb:2.31.0-pg17, migrate, collector, api).
 
+## Windows site PC (no Docker)
+
+- `install.cmd` / `uninstall.cmd` -> `scripts/windows/install.ps1` (repeatable, installs in place; ASCII only, Windows
+  PowerShell 5.1). Slow steps run before the running copy is stopped; a failed update starts the old copy again.
+- `checkweigher.service` (`backend/src/checkweigher/service.py`, Windows only) runs under pythonw and supervises the
+  portable PostgreSQL (.devtools), collector and API. Logs in `backend/var/log`, lock and stop file in `var/service`.
+  Children get `--stop-with-parent`: closing their stdin stops them cleanly, and they also stop if the service dies.
+  It refuses to run without a settings file, never falling back to `config.yaml` (the simulator).
+- Scheduled task "Checkweigher Dashboard": at power-on as the installing user (S4U, needs one UAC approval), or at login
+  (`-AtLogin`, or when approval is declined). The power-on variant has not been tried on a real PC yet (2026-12-30).
+
 ## Local development (Windows, no Docker)
 
 ```powershell

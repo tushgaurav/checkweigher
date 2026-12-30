@@ -28,8 +28,21 @@ function Install-Postgres {
     New-Item -ItemType Directory -Force -Path $Tools | Out-Null
     if (-not (Test-Path (Join-Path $PgBin "postgres.exe"))) {
         $zip = Join-Path $Tools "pg17.zip"
-        if (-not (Test-Path $zip)) { curl.exe -L --fail -o $zip $PgZipUrl }
-        tar -xf $zip -C $Tools
+        # Downloaded and unpacked under temporary names: an interrupted run must not look complete the next time.
+        if (-not (Test-Path $zip)) {
+            curl.exe -L --fail -o "$zip.part" $PgZipUrl
+            if ($LASTEXITCODE -ne 0) { throw "PostgreSQL download failed" }
+            Move-Item "$zip.part" $zip
+        }
+        $tmp = Join-Path $Tools "pg-unpack"
+        if (Test-Path $tmp) { Remove-Item $tmp -Recurse -Force }
+        New-Item -ItemType Directory -Path $tmp | Out-Null
+        # Only the server: the rest of the package (pgAdmin, debug symbols, docs) is most of its size.
+        tar -xf $zip -C $tmp pgsql/bin pgsql/lib pgsql/share
+        if ($LASTEXITCODE -ne 0) { throw "unpacking $zip failed (disk full, or a damaged download: delete it and try again)" }
+        if (Test-Path $PgHome) { Remove-Item $PgHome -Recurse -Force }   # incomplete: it has no postgres.exe
+        Move-Item (Join-Path $tmp "pgsql") $PgHome
+        Remove-Item $tmp
     }
 }
 

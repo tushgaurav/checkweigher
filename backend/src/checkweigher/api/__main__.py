@@ -17,15 +17,25 @@ def main() -> None:
     p.add_argument("--host")
     p.add_argument("--port", type=int)
     p.add_argument("--log-level", default="info")
+    p.add_argument("--stop-with-parent", action="store_true", help="stop when stdin closes (checkweigher.service)")
     args = p.parse_args()
     logging.basicConfig(level=args.log_level.upper(), format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     cfg = load_config(args.config)
     config = uvicorn.Config(create_app(cfg), host=args.host or cfg.api.host, port=args.port or cfg.api.port,
-                            log_level=args.log_level, proxy_headers=True)
+                            log_level=args.log_level, proxy_headers=True,
+                            timeout_graceful_shutdown=3)  # an open dashboard holds /api/live open forever
     server = uvicorn.Server(config)
+
+    async def serve() -> None:
+        if args.stop_with_parent:
+            from checkweigher.service import stop_with_parent
+
+            stop_with_parent(lambda: setattr(server, "should_exit", True))
+        await server.serve()
+
     # psycopg async requires a selector event loop on Windows.
     loop_factory = asyncio.SelectorEventLoop if sys.platform == "win32" else None
-    asyncio.run(server.serve(), loop_factory=loop_factory)
+    asyncio.run(serve(), loop_factory=loop_factory)
 
 
 if __name__ == "__main__":

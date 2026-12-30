@@ -58,16 +58,21 @@ class WeighingWriter:
     async def run(self) -> None:
         while True:
             batch = [await self.queue.get()]
-            deadline = asyncio.get_running_loop().time() + self.flush_interval_s
-            while len(batch) < self.batch_size:
-                timeout = deadline - asyncio.get_running_loop().time()
-                if timeout <= 0:
-                    break
-                try:
-                    batch.append(await asyncio.wait_for(self.queue.get(), timeout))
-                except TimeoutError:
-                    break
-            await self._flush(batch)
+            try:
+                deadline = asyncio.get_running_loop().time() + self.flush_interval_s
+                while len(batch) < self.batch_size:
+                    timeout = deadline - asyncio.get_running_loop().time()
+                    if timeout <= 0:
+                        break
+                    try:
+                        batch.append(await asyncio.wait_for(self.queue.get(), timeout))
+                    except TimeoutError:
+                        break
+                await self._flush(batch)
+            except asyncio.CancelledError:
+                for rec in batch:  # stopping: drain() writes these (inserting one twice is harmless)
+                    self.put(rec)
+                raise
 
     async def replay_spool_forever(self, interval_s: float = 15.0) -> None:
         while True:

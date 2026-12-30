@@ -129,6 +129,23 @@ checkweigher/
 - Optional: TimescaleDB extension
 - Docker and Docker Compose for containerized deployment
 
+### Install on a Windows site PC
+
+1. Put the project folder in its final place (for example `C:\checkweigher`). It needs internet for the first install and 3 GB free.
+2. Set the COM port and the indicator's IP address in `backend\config.site1.yaml`.
+3. Double-click `install.cmd` and approve the Windows prompt.
+
+It installs what is missing (Python, Node.js, PostgreSQL), builds the dashboard and adds a **Checkweigher Dashboard** icon
+to the desktop. From then on the database, collector and dashboard start in the background when the PC turns on, restart
+by themselves if one stops, and keep the PC from going to sleep. No windows need to stay open.
+
+- **After changing the settings file:** Start menu > Checkweigher > Restart Checkweigher.
+- **To update:** `git pull`, then `install.cmd` again. Recorded data stays; recording pauses for a few seconds.
+- **To remove:** `uninstall.cmd`. Recorded data and settings stay in the folder.
+- **Log files:** `backend\var\log`.
+- **Without administrator approval** (or with `install.cmd -AtLogin`) it starts when the user logs in instead.
+- **Another settings file:** `install.cmd -Config config.site2.yaml`. The choice is remembered (`CW_CONFIG`).
+
 ### Local Development
 
 The following instructions use Windows PowerShell.
